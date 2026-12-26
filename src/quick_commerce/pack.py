@@ -14,14 +14,18 @@ used and the formula behind each number, so an answer can be traced back.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
+from typing import Callable
 
 import numpy as np
 import pandas as pd
 
-from . import qcom, qcom_data, workspace
-from .packs import Pack
+from . import brief, data, engine, workspace
 
 INSTRUCTIONS = (
+    "For what to act on today, call daily_brief (demo=True when the user has no data yet) and present it "
+    "as is: headline lines first, then every warning, then the tables. Each row carries a 'because' with the "
+    "numbers that produced it; quote it when asked why, and never change an order or a refill yourself. "
     "Quick commerce analysis for brand founders. Every number comes from these tools: never "
     "estimate lost sales, in-stock rates, forecasts or SKU calls yourself, and quote the "
     "receipts when asked how a number was made. Start with qcom_analyse on the sales file "
@@ -31,18 +35,28 @@ INSTRUCTIONS = (
 )
 
 
-def _load(sales_file: str, eval_file: str | None = None, sample_series: int | None = None) -> qcom_data.Panel:
+@dataclass
+class Pack:
+    """Tools and instructions for an MCP server. Same fields as a pack in Supply-chain-system, so its
+    server can load this one through the entry point in pyproject.toml."""
+    name: str
+    description: str
+    tools: list[Callable] = field(default_factory=list)
+    instructions: str = ""
+
+
+def _load(sales_file: str, eval_file: str | None = None, sample_series: int | None = None) -> data.Panel:
     paths = [sales_file] + ([eval_file] if eval_file else [])
     if sales_file.endswith(".parquet"):
-        return qcom_data.load_freshretailnet(*paths, sample_series=sample_series)
-    return qcom_data.load_csv(sales_file)
+        return data.load_freshretailnet(*paths, sample_series=sample_series)
+    return data.load_csv(sales_file)
 
 
-def run(panel: qcom_data.Panel, truth: np.ndarray | None = None, products_file: str | None = None,
+def run(panel: data.Panel, truth: np.ndarray | None = None, products_file: str | None = None,
         test_days: int = 7, title: str | None = None) -> dict:
     products = pd.read_csv(products_file) if products_file else None
-    r = qcom.analyse(panel, test_days, truth, products)
-    md = qcom.report_markdown(r, title or f"Quick commerce analysis: {panel.source}")
+    r = engine.analyse(panel, test_days, truth, products)
+    md = engine.report_markdown(r, title or f"Quick commerce analysis: {panel.source}")
     home = workspace.home()
     home.mkdir(parents=True, exist_ok=True)
     (home / "qcom_report.md").write_text(md)
@@ -82,7 +96,7 @@ def qcom_demo(seed: int = 11) -> dict:
 
     Shows the lost-sales estimate and the forecast graded against the truth.
     """
-    p, truth = qcom_data.synthetic(seed=seed)
+    p, truth = data.synthetic(seed=seed)
     out = run(p, truth, title="Quick commerce demo: fictional snack brand")
     return {"summary": out["summary"], "files": out["files"]}
 
@@ -125,9 +139,24 @@ def qcom_where_lost(by: str = "store", top: int = 10) -> dict:
             "formula": "lost units = estimated demand - sales; in-stock rate = 1 - out-of-stock selling hours / (16 x days)"}
 
 
+def daily_brief(demo: bool = False, sales_file: str | None = None, stock_file: str | None = None,
+                stock_level: str | None = None, lead_time: int | None = None, fill_rate: float | None = None,
+                missing_stock_is_zero: bool | None = None) -> dict:
+    """Today's reorders and the dark-store SKUs most likely to run out tomorrow, each with its reason.
+
+    demo=True builds a fictional snack brand first. Otherwise it uses sales_file (date, store, product,
+    units, oos_hours) and stock_file (item, location, on_hand, on_order), or the paths saved in brief.json.
+    Items with unknown stock get no order and are listed in warnings; set missing_stock_is_zero only if the
+    user confirms that their export leaves out items with no stock.
+    """
+    if demo:
+        return brief.demo()
+    return brief.build(sales_file, stock_file, stock_level, lead_time, fill_rate, missing_stock_is_zero)
+
+
 def pack() -> Pack:
     return Pack(name="quick-commerce",
-                description="Lost sales to stockouts, availability, demand forecast and SKU calls for dark-store brands",
+                description="Daily brief, lost sales to stockouts, availability, demand forecast and SKU calls for dark-store brands",
                 instructions=INSTRUCTIONS,
-                tools=[qcom_demo, qcom_analyse, qcom_sku, qcom_where_lost])
+                tools=[daily_brief, qcom_demo, qcom_analyse, qcom_sku, qcom_where_lost])
 

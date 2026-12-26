@@ -1,7 +1,7 @@
-"""MCP server: exposes every installed domain pack's tools to Claude or any MCP client.
+"""MCP server: exposes the quick commerce tools to Claude or any MCP client.
 
-Start it with `sca mcp` or `sca-mcp` (stdio). Tools return numbers computed by
-the engines, and the assistant is told to explain or challenge a plan, never to
+Start it with `qcom mcp` or `qcom-mcp` (stdio). Tools return numbers computed by
+the engines, and the assistant is told to explain or challenge a number, never to
 invent one. `check_answer` compares a draft answer with the recorded tool results.
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 from mcp.server.mcpserver import MCPServer
 
 from .answer_check import Ledger
-from .packs import available
+from .pack import pack
 
 CHECK_INSTRUCTIONS = (
     "[answer check] Before you send an answer that contains numbers, dates or ids from these tools, pass the "
@@ -20,17 +20,15 @@ CHECK_INSTRUCTIONS = (
 
 
 def build_server() -> MCPServer:
-    packs = available()
-    instructions = "\n\n".join(f"[{p.name}] {p.instructions}" for p in packs if p.instructions)
-    server = MCPServer(name="supply-chain-agents", instructions=f"{CHECK_INSTRUCTIONS}\n\n{instructions}")
+    p = pack()
+    server = MCPServer(name="quick-commerce-agents", instructions=f"{CHECK_INSTRUCTIONS}\n\n{p.instructions}")
     ledger = Ledger()
-    for p in packs:
-        for fn in p.tools:
-            server.tool()(ledger.wrap(fn))
+    for fn in p.tools:
+        server.tool()(ledger.wrap(fn))
 
     def check_answer(answer: str) -> dict:
         """Check a draft answer before sending it: finds numbers, dates and ids that no tool returned in this
-        session, or that belong to a different activity, SKU or store than the one named."""
+        session, or that belong to a different SKU or store than the one named."""
         return ledger.check(answer)
 
     server.tool()(check_answer)

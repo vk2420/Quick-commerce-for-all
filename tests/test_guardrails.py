@@ -1,4 +1,4 @@
-"""Try to break the guardrails: bad stock files, unknown ids, invented numbers."""
+"""Try to break the guardrails: bad stock files, invented numbers."""
 
 import asyncio
 
@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from supply_chain_agents import brief, importer, inventory_sim, workspace
-from supply_chain_agents.answer_check import Ledger
+from quick_commerce import brief, inventory_sim, workspace
+from quick_commerce.answer_check import Ledger
 
 
 # ---------------------------------------------------------------- stock file
@@ -74,7 +74,7 @@ def test_stock_file_without_needed_columns_is_refused(params):
 @pytest.fixture(scope="module")
 def demo(tmp_path_factory):
     mp = pytest.MonkeyPatch()
-    mp.setenv("SCA_HOME", str(tmp_path_factory.mktemp("brief")))
+    mp.setenv("QCOM_HOME", str(tmp_path_factory.mktemp("brief")))
     yield brief.demo()
     mp.undo()
 
@@ -92,22 +92,20 @@ def test_partial_stock_file_does_not_inflate_the_brief(demo):
     assert "Check before you act" in top and "not in the stock file" in top
 
 
-def test_absences_unknown_ids_and_shortages_are_visible(demo):
-    ids = workspace.load("roster.csv")["worker_id"].tolist()
-    out = brief.build(absent=["NOBODY"])
-    assert out["people"]["absent"] == 0 and "NOBODY" in out["report_markdown"].split("## 1.")[0]
-    assert out["people"]["headcount"] + out["people"]["spare"] == len(ids)      # nobody was taken off
-    out = brief.build(absent=ids[:45])
-    assert out["people"]["absent"] == 45 and out["people"]["headcount"] <= len(ids) - 45
-    assert "SHORT by" in out["report_markdown"]
-
-
-def test_junk_import_is_refused_and_keeps_old_data(demo, tmp_path):
-    before = workspace.path("task_log.csv").read_bytes()
-    junk = tmp_path / "junk.csv"
-    pd.DataFrame({"a": [1], "b": ["x"]}).to_csv(junk, index=False)
-    assert not importer.import_history(str(junk))["ok"]
-    assert workspace.path("task_log.csv").read_bytes() == before
+def test_demo_brief_has_reasons_and_skips_reorders_without_stock(demo):
+    assert demo["sections"] == ["risks", "reorders"]
+    for sec in demo["sections"]:
+        assert demo[sec]["rows"] and all(r["because"] for r in demo[sec]["rows"]), sec
+    cfg = workspace.path(brief.CONFIG_FILE)
+    saved = cfg.read_text()
+    cfg.unlink()
+    try:
+        out = brief.build(str(workspace.path("demo_sales.csv")))
+        assert out["sections"] == ["risks"] and "reorders" in out["skipped"]
+        with pytest.raises(ValueError, match="no sales file"):
+            brief.build()
+    finally:
+        cfg.write_text(saved)
 
 
 # --------------------------------------------------------- invented numbers
@@ -119,12 +117,12 @@ def ledger(demo):
 
 
 def test_true_answers_pass(ledger, demo):
-    p, r, k = demo["people"], demo["reorders"], demo["risks"]
-    row, order = p["rows"][2], r["rows"][0]
-    good = [demo["report_markdown"], row["because"],
-            f"You need {p['headcount']} people on {p['date']}, with {p['spare']} spare.",
-            f"1. {row['activity'].title()}: {row['headcount']} people.",
+    r, k = demo["reorders"], demo["risks"]
+    order, risk = r["rows"][0], k["rows"][0]
+    good = [demo["report_markdown"], order["because"], risk["because"],
+            f"There are {r['lines']} order lines, {r['units']:,.0f} units in all.",
             f"Order {order['order_qty']:,.0f} of {order['item']} for {order['location']}.",
+            f"1. {risk['product']} at {risk['store']} has a {risk['p_out_tomorrow']:.0%} chance of running out.",
             f"About {k['lost_share_last7']:.0%} of demand was lost.", "Nothing needs a decision today."]
     for text in good:
         res = ledger.check(text)
@@ -132,25 +130,25 @@ def test_true_answers_pass(ledger, demo):
 
 
 def test_invented_values_are_caught(ledger, demo):
-    p = demo["people"]
-    bad = [f"You need {p['headcount'] * 7 + 0.37} people.", "Order 98,765 units today.", "SNK-999 is out of stock.",
-           "The plan is for 2031-01-01.", "Lost demand was 63.21%.", "Agency cost is 4321.5 a day."]
+    bad = [f"Order {demo['reorders']['units'] * 7 + 0.37} units.", "Order 98,765 units today.", "SNK-999 is out of stock.",
+           "The list is for 2031-01-01.", "Lost demand was 63.21%.", "Ads cost 4321.5 a day."]
     for text in bad:
         res = ledger.check(text)
         assert not res["ok"] and res["unsupported"], text
 
 
-def test_another_items_number_is_misplaced(ledger, demo):
-    rows = {r["activity"]: r["headcount"] for r in demo["people"]["rows"]}
-    assert ledger.check(f"Picking needs {rows['picking']}, packing needs {rows['packing']}.")["ok"]
-    res = ledger.check(f"Picking needs {rows['packing']}, packing needs {rows['picking']}.")
+def test_another_items_number_is_misplaced():
+    led = Ledger()
+    led.record("daily_brief", {}, {"rows": [{"item": "SNK-001", "order_qty": 120}, {"item": "SNK-002", "order_qty": 45}]})
+    assert led.check("Order 120 of SNK-001, order 45 of SNK-002.")["ok"]
+    res = led.check("Order 45 of SNK-001, order 120 of SNK-002.")
     assert not res["ok"] and len(res["misplaced"]) == 2
 
 
 def test_inputs_are_labelled_and_an_empty_ledger_supports_nothing():
     led = Ledger()
-    assert not led.check("You need 40 people.")["ok"]
-    led.record("single_sku_policy", {"daily_demand": 41.0}, {"eoq": 383.2})
+    assert not led.check("You need 40 units.")["ok"]
+    led.record("some_tool", {"daily_demand": 41.0}, {"eoq": 383.2})
     res = led.check("At 41 a day, order 383.")
     assert res["ok"] and [x["value"] for x in res["from_inputs"]] == ["41"]
 
@@ -162,17 +160,18 @@ def test_small_numbers_are_not_rounded_into_existence():
     assert not led.check("1 person")["ok"] and not led.check("260.5 hours")["ok"]
 
 
-def test_server_records_tools_and_checks_answers():
-    from supply_chain_agents.mcp_server import build_server
+def test_server_records_tools_and_checks_answers(tmp_path, monkeypatch):
+    from quick_commerce.mcp_server import build_server
+    monkeypatch.setenv("QCOM_HOME", str(tmp_path))
     server = build_server()
 
     async def go():
         tools = {t.name: t for t in await server.list_tools()}
-        assert "daily_demand" in str(tools["single_sku_policy"])           # wrapping keeps the signature
-        await server.call_tool("single_sku_policy", {"daily_demand": 40, "demand_sd": 12, "lead_time": 5})
-        good = await server.call_tool("check_answer", {"answer": "Reorder at 777777 units."})
-        return tools, str(good)
+        assert "stock_file" in str(tools["daily_brief"])                   # wrapping keeps the signature
+        await server.call_tool("daily_brief", {"demo": True})
+        return tools, str(await server.call_tool("check_answer", {"answer": "Reorder 777777 units."}))
 
     tools, res = asyncio.run(go())
-    assert "check_answer" in tools and "777777" in res and "Do not send" in res
+    assert set(tools) == {"daily_brief", "qcom_demo", "qcom_analyse", "qcom_sku", "qcom_where_lost", "check_answer"}
+    assert "777777" in res and "Do not send" in res
     assert "check_answer" in server.instructions

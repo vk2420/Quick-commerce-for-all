@@ -3,7 +3,7 @@
 Reads three shapes of file:
 
 - ``generic``: any export with date, item, optional location and quantity,
-  renamed with a mapping.json (same mechanism as the labour import).
+  renamed with a mapping.json (column names only).
 - ``store-item``: the Kaggle "Store Item Demand Forecasting Challenge" train.csv
   (date, store, item, sales): 10 stores x 50 items x 5 years of daily retail sales.
 - ``product-demand``: the Kaggle "Forecasts for Product Demand" file
@@ -11,7 +11,7 @@ Reads three shapes of file:
   Date, Order_Demand): about 1M warehouse order lines, lumpy, returns in brackets.
 
 No data ships with this package; download the Kaggle files yourself
-(see docs/replenishment.md).
+(links in docs/replenishment.md of Supply-chain-system).
 """
 
 from __future__ import annotations

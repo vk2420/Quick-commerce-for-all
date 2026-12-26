@@ -31,13 +31,13 @@ def test_clean_repo_passes(tmp_path):
         "docs/a.md": "# A\n",
         "examples/sample.csv": "a,b\n1,2\n",
     })
-    problems, _ = hygiene.run(root, env={"SCA_BLOCKED_TERMS": "Acme Corp"})
+    problems, _ = hygiene.run(root, env={"BLOCKED_TERMS": "Acme Corp"})
     assert problems == []
 
 
 def test_blocked_term_found_case_insensitive_without_printing_it(tmp_path):
     root = make_repo(tmp_path, {"notes.md": "Data from ACME CORP site\n"})
-    problems, _ = hygiene.run(root, env={"SCA_BLOCKED_TERMS": "acme corp, other"})
+    problems, _ = hygiene.run(root, env={"BLOCKED_TERMS": "acme corp, other"})
     assert problems == ["notes.md:1: blocked term (#1)"]
     assert "acme" not in problems[0].lower()
 
@@ -98,5 +98,5 @@ def test_this_repository_is_clean():
 
 def test_terms_match_whole_words_only(tmp_path):
     root = make_repo(tmp_path, {"a.md": "abcde words\nXYZ site\n"})
-    problems, _ = hygiene.run(root, env={"SCA_BLOCKED_TERMS": "abc,xyz"})
+    problems, _ = hygiene.run(root, env={"BLOCKED_TERMS": "abc,xyz"})
     assert problems == ["a.md:2: blocked term (#2)"]

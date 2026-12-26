@@ -1,6 +1,6 @@
-# Quick commerce
+# Lost sales, stockout risk, forecast and SKU calls
 
-The third pack is for brand founders who sell through dark stores: Blinkit,
+This tool is for brand founders who sell through dark stores: Blinkit,
 Zepto, Swiggy Instamart and similar apps. It answers five questions from your
 own sales history:
 
@@ -16,11 +16,11 @@ own sales history:
    no cut call: see [why](#why-there-is-no-cut-call).
 
 ```bash
-sca qcom demo                                   # fictional snack brand, no data needed
-sca qcom analyse sales.csv --products products.csv
+qcom demo                                   # fictional snack brand, no data needed
+qcom analyse sales.csv --products products.csv
 ```
 
-From Claude (MCP): `qcom_demo`, `qcom_analyse`, `qcom_sku`, `qcom_where_lost`.
+From Claude (MCP): `daily_brief`, `qcom_demo`, `qcom_analyse`, `qcom_sku`, `qcom_where_lost`.
 Every tool returns `receipts`: the source, the series and dates used, and the
 formula behind each number.
 
@@ -108,8 +108,8 @@ what dark-store brands lack. The data is not included here. Download
 `train.parquet` and `eval.parquet`, then:
 
 ```bash
-uv pip install "supply-chain-agents[qcom]"      # pyarrow, for parquet
-sca qcom analyse train.parquet --eval eval.parquet
+uv pip install "quick-commerce-agents[parquet] @ git+https://github.com/vk2420/Quick-commerce-for-all"   # pyarrow, for parquet
+qcom analyse train.parquet --eval eval.parquet
 ```
 
 `sale_amount` in this dataset is a scaled quantity, so units are relative.
@@ -186,7 +186,7 @@ dependence 207.
 A cut call is only useful if the SKUs it flags stay slow. We tested six
 slow-seller rules on two origins, 1 May and 29 May 2024. Each rule saw only
 the days before its origin and was judged on the next 28 days
-([scripts/qcom_cut_rules.py](../scripts/qcom_cut_rules.py)). The rules looked
+([scripts/cut_rules.py](../scripts/cut_rules.py)). The rules looked
 at the bottom 20% or 10%, by sales or by recovered demand, over 28 days or all
 history, with or without an in-stock filter. Under every rule, 63 to 100% of
 the flagged SKUs grew the next month. Across all SKUs, only 49 to 55% grew. At
@@ -198,7 +198,7 @@ recover, so it is gone. The slowest 20% are still marked so you can look. A
 cut decision needs more history (at least two full seasons) and a test of
 whether a SKU stays slow, and that can be added once such data is available.
 
-### Synthetic snack brand (`sca qcom demo`)
+### Synthetic snack brand (`qcom demo`)
 
 The demo brand has hidden true demand, so recovery is graded against the truth.
 On stockout days, sales miss true demand by 31.1% WAPE and recovered demand by
@@ -213,6 +213,6 @@ These come from your own export, or from the assumption files above:
 - rupees, Indian cities and festivals (FreshRetailNet is Chinese, ids only)
 - unit cost and platform commission (`products.csv`)
 - purchase orders, lead times, MOQ and case packs to platform warehouses
-  (next step: reuse the inventory pack's policies on recovered demand)
+  (the brief reorders on recovered demand, with one assumed lead time)
 - the brand → platform warehouse → dark store flow
 - ads, search rank and competitor listings

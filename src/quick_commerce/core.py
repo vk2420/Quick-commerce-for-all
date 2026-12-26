@@ -1,9 +1,7 @@
 """Domain-neutral building blocks: schemas, column mapping, validation.
 
-Nothing in this module knows about warehouses. A domain pack (labour planning
-today; buying, selling or merchandising later) describes its input files as
-``Schema`` objects and reuses ``apply_mapping`` and ``validate`` to turn a
-messy export into a clean table with a readable report.
+Input files are described as ``Schema`` objects; ``apply_mapping`` and ``validate``
+turn a messy export into a clean table with a readable report.
 """
 
 from __future__ import annotations

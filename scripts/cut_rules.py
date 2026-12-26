@@ -1,6 +1,6 @@
 """Do slow-seller ("cut") rules pick SKUs that stay slow? A check on FreshRetailNet-50K.
 
-    python scripts/qcom_cut_rules.py train.parquet eval.parquet
+    python scripts/cut_rules.py train.parquet eval.parquet
 
 For two origins (day 34 and day 62), every rule looks only at the days before the
 origin; the outcome is the next 28 days of recovered demand per SKU. A cut call
@@ -17,8 +17,8 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from supply_chain_agents import qcom, qcom_data
-from supply_chain_agents.qcom_data import Panel
+from quick_commerce import data, engine
+from quick_commerce.data import Panel
 
 warnings.simplefilter("ignore")
 
@@ -36,7 +36,7 @@ def per_product(p: Panel, x: np.ndarray, listed: np.ndarray) -> tuple[pd.Series,
 
 def check(p: Panel, t: int) -> pd.DataFrame:
     hist, last, fut = window(p, 0, t), window(p, t - 28, t), window(p, t, t + 28)
-    dh, dl, df_ = qcom.recover_demand(hist), qcom.recover_demand(last), qcom.recover_demand(fut)
+    dh, dl, df_ = engine.recover_demand(hist), engine.recover_demand(last), engine.recover_demand(fut)
     Lh, Ll, Lf = ~np.isnan(hist.sales), ~np.isnan(last.sales), ~np.isnan(fut.sales)
     x28, n28 = per_product(last, np.nan_to_num(dl), Ll)
     s28, _ = per_product(last, np.nan_to_num(last.sales), Ll)
@@ -63,7 +63,7 @@ def check(p: Panel, t: int) -> pd.DataFrame:
 
 
 def main(paths: list[str]) -> None:
-    p = qcom_data.load_freshretailnet(*paths)
+    p = data.load_freshretailnet(*paths)
     for t in (34, 62):
         print(f"\nOrigin {p.dates[t].date()} (rules see the days before, outcome = the next 28 days)")
         print(check(p, t).to_string(index=False))

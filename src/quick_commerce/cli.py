@@ -1,0 +1,88 @@
+"""Command line: brief, demo, analyse, mcp."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from . import __version__
+
+
+def cmd_analyse(args) -> None:
+    from . import data
+    from .pack import _load, run
+    if args.cmd == "demo":
+        p, truth = data.synthetic(seed=args.seed)
+        out = run(p, truth, title="Quick commerce demo: fictional snack brand")
+    else:
+        out = run(_load(args.sales, args.eval, args.sample), products_file=args.products, test_days=args.test_days)
+    if args.json:
+        print(json.dumps(out["summary"], indent=2, default=float))
+    else:
+        print(out["report_markdown"])
+        print("Files:", *out["files"], sep="\n  ")
+
+
+def cmd_brief(args) -> None:
+    from . import brief
+    if args.demo:
+        out = brief.demo()
+    else:
+        out = brief.build(args.sales, args.stock, args.stock_level, args.lead_time, args.fill_rate,
+                          args.missing_stock_is_zero)
+    if args.json:
+        print(json.dumps({k: v for k, v in out.items() if k != "report_markdown"}, indent=2, default=str))
+    else:
+        print(out["report_markdown"])
+        print("\nSaved:", ", ".join(out["files"]), file=sys.stderr)
+
+
+def cmd_mcp(args) -> None:
+    from .mcp_server import main as serve
+    serve()
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="qcom", description="Stockouts, demand, reorders and SKU calls for dark-store brands")
+    p.add_argument("--version", action="version", version=__version__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("brief", help="one page for today: reorders and stockout risks, with reasons")
+    s.add_argument("sales", nargs="?", help="daily sales CSV with date, store, product, units, oos_hours")
+    s.add_argument("--demo", action="store_true", help="build a fictional brand first (no data needed)")
+    s.add_argument("--stock", help="CSV with item, location, on_hand, on_order")
+    s.add_argument("--stock-level", dest="stock_level", choices=["store", "city"], help="what 'location' in --stock is")
+    s.add_argument("--missing-stock-is-zero", dest="missing_stock_is_zero", action="store_true",
+                   help="items with no row in --stock have none left (default: stock unknown, no order)")
+    s.add_argument("--lead-time", dest="lead_time", type=int, help="days from order to stock (default 3)")
+    s.add_argument("--fill-rate", dest="fill_rate", type=float, help="target fill rate for reorders (default 0.95)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_brief)
+
+    s = sub.add_parser("demo", help="full analysis of a fictional snack brand with hidden true demand")
+    s.add_argument("--seed", type=int, default=11)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_analyse)
+
+    s = sub.add_parser("analyse", help="analyse a daily sales CSV or FreshRetailNet-50K parquet")
+    s.add_argument("sales", help="CSV with date, store, product, units (+ optional oos_hours, discount, ...) or .parquet")
+    s.add_argument("--eval", help="FreshRetailNet eval.parquet, appended as the last week")
+    s.add_argument("--products", help="CSV with product, price, unit_cost, commission_rate for margins")
+    s.add_argument("--sample", type=int, help="keep a random sample of this many store x product series")
+    s.add_argument("--test-days", dest="test_days", type=int, default=7)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_analyse)
+
+    sub.add_parser("mcp", help="start the MCP server on stdio").set_defaults(fn=cmd_mcp)
+
+    args = p.parse_args(argv)
+    try:
+        args.fn(args)
+    except (FileNotFoundError, ValueError) as e:
+        print(e, file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

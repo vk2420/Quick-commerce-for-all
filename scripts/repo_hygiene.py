@@ -5,7 +5,7 @@ Fails (exit 1) when a tracked file breaks one of these rules:
 
 1. Blocked terms. Company names, site codes or anything else that must never
    appear in this public repo. The list itself is private: it is read from the
-   SCA_BLOCKED_TERMS environment variable (comma or newline separated; in CI a
+   BLOCKED_TERMS environment variable (comma or newline separated; in CI a
    repository secret) and from a local, git-ignored `.blocked-terms` file
    (one term per line). Matching ignores case.
 2. Data files. No .csv, .xlsx, .xls, .parquet, .db or .sqlite files, except
@@ -51,7 +51,7 @@ def tracked_files(root: Path) -> list[str]:
 
 def load_blocked_terms(root: Path, env: dict[str, str] | None = None) -> list[str]:
     env = os.environ if env is None else env
-    raw = env.get("SCA_BLOCKED_TERMS", "")
+    raw = env.get("BLOCKED_TERMS", "")
     terms = re.split(r"[,\n]", raw)
     local = root / ".blocked-terms"
     if local.is_file():
@@ -155,7 +155,7 @@ def run(root: Path, env: dict[str, str] | None = None) -> tuple[list[str], list[
     notes = []
     if not terms:
         notes.append(
-            "No blocked terms configured (SCA_BLOCKED_TERMS or .blocked-terms): "
+            "No blocked terms configured (BLOCKED_TERMS or .blocked-terms): "
             "the company-data term check was skipped."
         )
     problems = (

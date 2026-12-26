@@ -8,7 +8,7 @@ Three ways in:
   shipped with this repository.
 - ``load_csv``: a founder's own daily export, one row per date x store x SKU.
 - ``synthetic``: a fictional brand with hidden true demand, so every number
-  the pack produces can be graded against the truth (``sca qcom demo``).
+  the pack produces can be graded against the truth (``qcom demo``).
 
 Everything downstream works on ``Panel``. ``in_stock_share`` is the part of a
 normal day's demand that falls in hours when the SKU was on the shelf: 1.0 is
@@ -124,7 +124,7 @@ def load_freshretailnet(*paths: str, sample_series: int | None = None, seed: int
     try:
         df = pd.concat([pd.read_parquet(p) for p in paths], ignore_index=True)
     except ImportError as e:  # pragma: no cover - depends on the user's install
-        raise ImportError("reading parquet needs pyarrow: uv pip install 'supply-chain-agents[qcom]'") from e
+        raise ImportError("reading parquet needs pyarrow: uv pip install 'quick-commerce-agents[parquet]'") from e
     df = df.rename(columns=FRN_RENAME)
     if sample_series:
         s = df[["store", "product"]].drop_duplicates().sample(

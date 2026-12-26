@@ -9,7 +9,7 @@ Four engines, run in a fixed order with named outputs (a sequential pipeline):
 3. ``fit_forecast`` / ``predict``   per series: deseasonalised level x day of
                         week x discount effect x holiday effect, all pooled by
                         category so thin series borrow strength.
-4. ``sku_scorecard``    a keep / fix / cut / grow call per SKU with the numbers
+4. ``sku_scorecard``    a keep / fix / grow call per SKU with the numbers
                         that led to it.
 
 Every function is deterministic. An assistant on top may explain these numbers
@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from . import replenishment as rp
-from .qcom_data import Panel
+from .data import Panel
 
 CLEAN = 0.98          # in_stock_share at or above this counts as a full day in stock
 SELLING_HOURS_PER_DAY = 16
@@ -384,7 +384,7 @@ def sku_scorecard(p: Panel, demand: np.ndarray, avail: dict[str, pd.DataFrame],
     There is no "cut" call. On FreshRetailNet-50K, SKUs flagged by any slow-seller
     rule we tried (bottom 20% by sales, by recovered demand, over 28 days or all
     history, in stock or not) mostly grew the next month: 63 to 100% of them,
-    against 49 to 55% of all SKUs (scripts/qcom_cut_rules.py). A few months of history cannot tell a SKU
+    against 49 to 55% of all SKUs (scripts/cut_rules.py). A few months of history cannot tell a SKU
     that is dying from one that is having a slow month. The slowest 20% are
     marked (slowest_20pct) so a founder can look, without being told to delist.
 

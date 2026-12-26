@@ -2,9 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from supply_chain_agents import inventory_data, inventory_sim, replenishment as rp
-from supply_chain_agents.inventory_pack import single_sku_policy
-from supply_chain_agents.packs import available
+from quick_commerce import inventory_data, inventory_sim, replenishment as rp
 
 
 # ------------------------------------------------------------------ formulas
@@ -65,12 +63,6 @@ def test_empirical_level_meets_fill_rate_on_its_own_samples():
     esc = np.maximum(samples - S[:, None], 0).mean()
     assert esc <= 0.05 * 300 + 1e-6
     assert esc == pytest.approx(0.05 * 300, rel=0.02)
-
-
-def test_single_sku_tool():
-    r = single_sku_policy(daily_demand=40, demand_sd=12, lead_time=5, fill_rate=0.98)
-    assert r["reorder_point_min"] == pytest.approx(40 * 5 + r["safety_stock"], abs=0.2)
-    assert r["max_order_up_to"] > r["reorder_point_min"]
 
 
 # ------------------------------------------------------------ data + backtest
@@ -141,8 +133,3 @@ def test_plan_and_order_proposal(tmp_path):
     stock["on_hand"], stock["on_order"] = 0, 0
     orders = inventory_sim.propose_orders(params, stock, inventory_sim.InventoryConfig(pack_size=6))
     assert len(orders) > 0 and (orders["order_qty"] % 6 == 0).all()
-
-
-def test_inventory_pack_is_registered():
-    names = {p.name for p in available()}
-    assert {"warehouse-labour", "inventory-replenishment"} <= names
