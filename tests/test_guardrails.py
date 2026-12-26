@@ -112,7 +112,7 @@ def test_demo_brief_has_reasons_and_skips_reorders_without_stock(demo):
 @pytest.fixture
 def ledger(demo):
     led = Ledger()
-    led.record("daily_brief", {"demo": True}, demo)
+    led.record("qcom_brief", {"demo": True}, demo)
     return led
 
 
@@ -139,7 +139,7 @@ def test_invented_values_are_caught(ledger, demo):
 
 def test_another_items_number_is_misplaced():
     led = Ledger()
-    led.record("daily_brief", {}, {"rows": [{"item": "SNK-001", "order_qty": 120}, {"item": "SNK-002", "order_qty": 45}]})
+    led.record("qcom_brief", {}, {"rows": [{"item": "SNK-001", "order_qty": 120}, {"item": "SNK-002", "order_qty": 45}]})
     assert led.check("Order 120 of SNK-001, order 45 of SNK-002.")["ok"]
     res = led.check("Order 45 of SNK-001, order 120 of SNK-002.")
     assert not res["ok"] and len(res["misplaced"]) == 2
@@ -167,11 +167,11 @@ def test_server_records_tools_and_checks_answers(tmp_path, monkeypatch):
 
     async def go():
         tools = {t.name: t for t in await server.list_tools()}
-        assert "stock_file" in str(tools["daily_brief"])                   # wrapping keeps the signature
-        await server.call_tool("daily_brief", {"demo": True})
+        assert "stock_file" in str(tools["qcom_brief"])                   # wrapping keeps the signature
+        await server.call_tool("qcom_brief", {"demo": True})
         return tools, str(await server.call_tool("check_answer", {"answer": "Reorder 777777 units."}))
 
     tools, res = asyncio.run(go())
-    assert set(tools) == {"daily_brief", "qcom_demo", "qcom_analyse", "qcom_sku", "qcom_where_lost", "check_answer"}
+    assert set(tools) == {"qcom_brief", "qcom_demo", "qcom_analyse", "qcom_sku", "qcom_where_lost", "check_answer"}
     assert "777777" in res and "Do not send" in res
     assert "check_answer" in server.instructions

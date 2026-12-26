@@ -23,7 +23,7 @@ import pandas as pd
 from . import brief, data, engine, workspace
 
 INSTRUCTIONS = (
-    "For what to act on today, call daily_brief (demo=True when the user has no data yet) and present it "
+    "For what to act on today, call qcom_brief (demo=True when the user has no data yet) and present it "
     "as is: headline lines first, then every warning, then the tables. Each row carries a 'because' with the "
     "numbers that produced it; quote it when asked why, and never change an order or a refill yourself. "
     "Quick commerce analysis for brand founders. Every number comes from these tools: never "
@@ -139,7 +139,7 @@ def qcom_where_lost(by: str = "store", top: int = 10) -> dict:
             "formula": "lost units = estimated demand - sales; in-stock rate = 1 - out-of-stock selling hours / (16 x days)"}
 
 
-def daily_brief(demo: bool = False, sales_file: str | None = None, stock_file: str | None = None,
+def qcom_brief(demo: bool = False, sales_file: str | None = None, stock_file: str | None = None,
                 stock_level: str | None = None, lead_time: int | None = None, fill_rate: float | None = None,
                 missing_stock_is_zero: bool | None = None) -> dict:
     """Today's reorders and the dark-store SKUs most likely to run out tomorrow, each with its reason.
@@ -158,5 +158,5 @@ def pack() -> Pack:
     return Pack(name="quick-commerce",
                 description="Daily brief, lost sales to stockouts, availability, demand forecast and SKU calls for dark-store brands",
                 instructions=INSTRUCTIONS,
-                tools=[daily_brief, qcom_demo, qcom_analyse, qcom_sku, qcom_where_lost])
+                tools=[qcom_brief, qcom_demo, qcom_analyse, qcom_sku, qcom_where_lost])
 

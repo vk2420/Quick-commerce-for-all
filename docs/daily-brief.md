@@ -8,7 +8,7 @@ qcom brief --demo                               # fictional brand, no data neede
 qcom brief sales.csv --stock stock.csv --stock-level city --lead-time 3
 ```
 
-Or from Claude: "Give me today's brief" calls the `daily_brief` tool.
+Or from Claude: "Give me today's brief" calls the `qcom_brief` tool.
 
 | section | question | needs |
 |---|---|---|

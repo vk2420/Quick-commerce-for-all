@@ -20,7 +20,7 @@ qcom demo                                   # fictional snack brand, no data nee
 qcom analyse sales.csv --products products.csv
 ```
 
-From Claude (MCP): `daily_brief`, `qcom_demo`, `qcom_analyse`, `qcom_sku`, `qcom_where_lost`.
+From Claude (MCP): `qcom_brief`, `qcom_demo`, `qcom_analyse`, `qcom_sku`, `qcom_where_lost`.
 Every tool returns `receipts`: the source, the series and dates used, and the
 formula behind each number.
 

@@ -107,7 +107,7 @@ sales?" or "Why is SNK-004 marked fix availability?"
 
 | tool | what it does |
 |---|---|
-| `daily_brief` | today's reorders and tomorrow's stockout risks, each with its reason |
+| `qcom_brief` | today's reorders and tomorrow's stockout risks, each with its reason |
 | `qcom_analyse` | lost sales, availability, forecast test and SKU calls, with receipts |
 | `qcom_sku` | one SKU's numbers, call and reason |
 | `qcom_where_lost` | the dark stores or cities losing the most units |
