@@ -20,19 +20,20 @@ qcom demo                                   # fictional snack brand, no data nee
 qcom analyse sales.csv --products products.csv
 ```
 
-From Claude (MCP): `qcom_brief`, `qcom_demo`, `qcom_analyse`, `qcom_sku`, `qcom_where_lost`.
+From Claude (MCP): `qcom_import`, `qcom_brief`, `qcom_demo`, `qcom_analyse`, `qcom_sku`, `qcom_where_lost`.
 Every tool returns `receipts`: the source, the series and dates used, and the
 formula behind each number.
 
 ## Your data
 
-A daily CSV, one row per date, dark store and SKU:
+A daily CSV, one row per date, dark store and SKU. App exports and messy files go through `qcom import` first: see
+[your-data.md](your-data.md).
 
 | column | required | meaning |
 |---|---|---|
 | `date`, `store`, `product`, `units` | yes | aliases accepted: `sku`, `item`, `dark_store`, `location`, `qty`, `quantity` |
 | `city`, `category` | no | for roll-ups and pooling |
-| `oos_hours` | no | hours out of stock within 16 selling hours; without it lost sales cannot be measured |
+| `oos_hours` | no | hours out of stock within 16 selling hours; without it lost sales are reported as not measured |
 | `discount` | no | price paid / list price (0.85 = 15% off) |
 | `holiday`, `activity` | no | 0/1 flags for holidays and campaigns |
 
@@ -212,7 +213,6 @@ These come from your own export, or from the assumption files above:
 
 - rupees, Indian cities and festivals (FreshRetailNet is Chinese, ids only)
 - unit cost and platform commission (`products.csv`)
-- purchase orders, lead times, MOQ and case packs to platform warehouses
-  (the brief reorders on recovered demand, with one assumed lead time)
+- purchase orders, lead times, MOQ and case packs to platform warehouses (yours to fill in: [orders.md](orders.md))
 - the brand → platform warehouse → dark store flow
 - ads, search rank and competitor listings

@@ -79,6 +79,23 @@ def test_missing_hours_keep_the_last_stock_and_are_reported(world, tmp_path):
     assert np.array_equal(got.on_hand[:, :-1], h.on_hand[:, :-1])
 
 
+def test_dates_are_never_guessed_and_repairs_are_reported(world, tmp_path):
+    f = export(world[0], tmp_path / "h.csv")
+    df = pd.read_csv(f, dtype=str)
+    df = df[df["date"] <= "2026-02-12"]
+    df["date"] = pd.to_datetime(df["date"]).dt.strftime("%d/%m/%Y")
+    df.loc[df.index[0], "qty"] = "oops"
+    df.loc[df.index[1], "qty"] = "1,234"
+    df.to_csv(f, index=False)
+    got = I.load_hourly_csv(f)                                       # a 13th or later settles it
+    assert got.dates[0] == pd.Timestamp("2026-01-05") and np.nanmax(got.units) == 1234
+    assert any("1 rows have blank or unreadable units" in w for w in got.notes)
+    df[df["date"].str[:2].astype(int) <= 12].to_csv(f, index=False)
+    with pytest.raises(ValueError, match="--dates dmy"):
+        I.load_hourly_csv(f)
+    assert I.load_hourly_csv(f, "dmy").dates[0] == pd.Timestamp("2026-01-05")
+
+
 def test_without_stock_counts_it_gives_a_level_not_a_quantity(world, tmp_path):
     out = I.build(export(world[0], tmp_path / "h.csv", stock="out_of_stock"))
     assert all(r["do"].startswith("refill to") and "send" not in r for r in out["at_risk"])

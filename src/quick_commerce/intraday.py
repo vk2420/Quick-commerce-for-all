@@ -24,7 +24,8 @@ import numpy as np
 import pandas as pd
 
 from . import engine, workspace
-from .data import CSV_ALIASES, FRN_RENAME, KEYS, SELLING_HOURS, Panel, hour_profiles
+from .data import FRN_RENAME, KEYS, SELLING_HOURS, Panel, hour_profiles
+from .importer import to_dates, to_number
 
 CLOSE = SELLING_HOURS.stop            # 22: the last selling hour ends here
 FEATURES = ["afternoons it ran out (recent days count more)", "afternoon hours it was empty (recent days count more)",
@@ -322,17 +323,19 @@ def load_freshretailnet_hours(*paths: str) -> Hours:
 
 
 # ------------------------------------------------------------------ own export
-HOURLY_ALIASES = {**CSV_ALIASES, "stock": "on_hand", "stock_left": "on_hand", "oos": "out_of_stock"}
+HOURLY_ALIASES = {"sku": "product", "item": "product", "dark_store": "store", "location": "store", "qty": "units",
+                  "quantity": "units", "sales_units": "units", "day": "date", "stock": "on_hand", "stock_left": "on_hand", "oos": "out_of_stock"}
 
 
-def load_hourly_csv(path: str) -> Hours:
+def load_hourly_csv(path: str, date_order: str | None = None) -> Hours:
     """An hourly export, the last date being today: date, hour (0-23), store, product, units, and either
     on_hand (units left at the end of the hour) or out_of_stock (1 if empty in that hour). Optional: city,
     category, discount (price paid / list price), holiday.
 
     Hours with no row count as no sales, and keep the stock last seen for that pair.
+    Dates that could be day first or month first are refused unless date_order ('dmy' or 'mdy') says which.
     """
-    df = pd.read_csv(path)
+    df = pd.read_csv(path, dtype=str)
     df.columns = [c.strip().lower() for c in df.columns]
     df = df.rename(columns={c: HOURLY_ALIASES[c] for c in df.columns if c in HOURLY_ALIASES})
     need = {"date", "hour", "store", "product", "units"} - set(df.columns)
@@ -346,20 +349,27 @@ def load_hourly_csv(path: str) -> Hours:
         if c not in df:
             df[c] = "all"
     for c in KEYS:
-        df[c] = df[c].astype(str)
-    try:
-        df["date"] = pd.to_datetime(df["date"]).dt.normalize()
-    except (ValueError, TypeError) as e:
-        raise ValueError(f"{path}: cannot read the date column: {e}") from e
+        df[c] = df[c].fillna("").str.strip()
+    if (df[["store", "product"]] == "").any().any():
+        raise ValueError(f"{path}: every row needs a store and a product")
+    days = pd.Series(df["date"].unique())
+    df["date"] = df["date"].map(dict(zip(days, to_dates(days, date_order)[0])))
     df["hour"] = pd.to_numeric(df["hour"], errors="coerce")
     if df["date"].isna().any() or not (df["hour"].between(0, 23) & (df["hour"] % 1 == 0)).all():
-        raise ValueError(f"{path}: every row needs a date and a whole hour from 0 to 23")
+        raise ValueError(f"{path}: every row needs a date (not in the future) and a whole hour from 0 to 23")
     keys = df[KEYS].drop_duplicates()
     if keys.duplicated(["store", "product"]).any():
         raise ValueError(f"{path}: a store and product pair appears under two cities or categories")
     keys = keys.sort_values(KEYS).reset_index(drop=True)
-    df["units"] = pd.to_numeric(df["units"], errors="coerce").fillna(0).clip(lower=0)
-    df[stock_col] = pd.to_numeric(df[stock_col], errors="coerce")
+    notes = []
+    df["units"], df[stock_col] = to_number(df["units"]), to_number(df[stock_col])
+    for bad, what in ((df["units"].isna(), "blank or unreadable units; they count as no sales"),
+                      (df["units"] < 0, "negative units (returns?); they count as no sales"),
+                      (df[stock_col].isna(), f"blank or unreadable {stock_col}; they keep the stock last seen"),
+                      (df.duplicated(["date", "hour", "store", "product"]), "a repeated date, hour, store and product; their units are added up")):
+        if bad.any():
+            notes.append(f"{int(bad.sum())} rows have {what}")
+    df["units"] = df["units"].fillna(0).clip(lower=0)
     i = pd.MultiIndex.from_frame(keys).get_indexer(pd.MultiIndex.from_frame(df[KEYS]))
     dates = pd.DatetimeIndex(sorted(df["date"].unique()))
     j, hr = dates.get_indexer(df["date"]), df["hour"].to_numpy(int)
@@ -377,7 +387,6 @@ def load_hourly_csv(path: str) -> Hours:
     last = np.where(last >= T - 8, T - 1, last)
     day = np.arange(T)[None, :]
     listed = (day >= first[:, None]) & (day <= last[:, None])
-    notes = []
     unknown = listed[:, :, None] & np.isnan(stock)
     if unknown[:, :, SELLING_HOURS].any():
         notes.append(f"{int(unknown[:, :, SELLING_HOURS].any(2).sum())} pair-days have hours with no stock figure yet; they count as in stock")
@@ -394,12 +403,12 @@ def load_hourly_csv(path: str) -> Hours:
     oos[~listed] = False
     disc = np.ones((n, T))
     if "discount" in df:
-        d = pd.to_numeric(df["discount"], errors="coerce").fillna(1.0)
+        d = to_number(df["discount"]).fillna(1.0)
         g = d.groupby([i, j]).mean()
         disc[g.index.get_level_values(0), g.index.get_level_values(1)] = g.to_numpy()
     hol = np.zeros(T)
     if "holiday" in df:
-        hol = pd.to_numeric(df["holiday"], errors="coerce").fillna(0).groupby(df["date"]).max().reindex(dates).to_numpy(float)
+        hol = to_number(df["holiday"]).fillna(0).groupby(df["date"]).max().reindex(dates).to_numpy(float)
     return Hours(keys, dates, units, oos, disc, hol, on_hand, str(path).split("/")[-1], notes,
                  int(df.loc[df["date"] == dates[-1], "hour"].max()))
 
@@ -599,9 +608,9 @@ def demo(s: Settings | None = None, seed: int = 11) -> dict:
     return finish(check(h, s), {**b, "verdict": verdict(b), "amounts": amount_test(h, demand, s)})
 
 
-def build(path: str, s: Settings | None = None, test: bool = False) -> dict:
+def build(path: str, s: Settings | None = None, test: bool = False, date_order: str | None = None) -> dict:
     s = s or Settings()
-    h = load_hourly_csv(path)
+    h = load_hourly_csv(path, date_order)
     out = check(h, s)
     if not test:
         return finish(out)

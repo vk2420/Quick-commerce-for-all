@@ -21,7 +21,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import replenishment as rp
 from .data import Panel
 
 CLEAN = 0.98          # in_stock_share at or above this counts as a full day in stock
@@ -106,6 +105,7 @@ def masking_test(p: Panel, seed: int = 0) -> dict:
 
 # ---------------------------------------------------------------- 2. availability
 def availability(p: Panel, demand: np.ndarray) -> dict[str, pd.DataFrame]:
+    """In-stock rate, stockout days and lost units. Blank (NaN), not zero, when the file has no stock hours."""
     listed = ~np.isnan(p.sales)
     days = listed.sum(1)
     sales = np.nansum(p.sales, axis=1)
@@ -119,15 +119,18 @@ def availability(p: Panel, demand: np.ndarray) -> dict[str, pd.DataFrame]:
     s["lost_units"] = dem - sales
     s["oos_selling_hours"] = oos_h
     s["stockout_days"] = so_days
+    if not p.stock_known:
+        s[["lost_units", "oos_selling_hours", "stockout_days"]] = np.nan
     out = {"series": s}
+    total = lambda x: x.sum(min_count=1)
     for by in ("product", "store", "city", "category"):
         g = s.groupby(by).agg(series=("store", "size"), days_listed=("days_listed", "sum"), sales=("sales", "sum"),
-                              demand=("demand", "sum"), lost_units=("lost_units", "sum"),
-                              oos_selling_hours=("oos_selling_hours", "sum"), stockout_days=("stockout_days", "sum"))
+                              demand=("demand", "sum"), lost_units=("lost_units", total),
+                              oos_selling_hours=("oos_selling_hours", total), stockout_days=("stockout_days", total))
         g["in_stock_rate"] = 1 - g["oos_selling_hours"] / (g["days_listed"] * SELLING_HOURS_PER_DAY)
         g["stockout_day_share"] = g["stockout_days"] / g["days_listed"]
         g["lost_share"] = g["lost_units"] / g["demand"].where(g["demand"] > 0)
-        out[by] = g.reset_index().sort_values("lost_units", ascending=False)
+        out[by] = g.reset_index().sort_values("lost_units" if p.stock_known else "sales", ascending=False)
     return out
 
 
@@ -377,6 +380,19 @@ def risk_backtest(p: Panel, days: int = 7, list_share: float = 0.05) -> dict:
 
 
 # ---------------------------------------------------------------- 4. SKU scorecard
+def abc_xyz(value: np.ndarray, cv: np.ndarray, a_cut: float = 0.8, b_cut: float = 0.95,
+            x_cut: float = 0.5, y_cut: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    """ABC by cumulative share of value (80/15/5) and XYZ by coefficient of variation."""
+    value = np.asarray(value, float)
+    order = np.argsort(-value, kind="stable")
+    v = value[order]
+    before = (np.cumsum(v) - v) / max(v.sum(), 1e-12)   # share of value held by bigger items
+    abc = np.empty(len(value), dtype=object)
+    abc[order] = np.where(before < a_cut, "A", np.where(before < b_cut, "B", "C"))
+    xyz = np.where(cv <= x_cut, "X", np.where(cv <= y_cut, "Y", "Z"))
+    return abc.astype(str), xyz
+
+
 def sku_scorecard(p: Panel, demand: np.ndarray, avail: dict[str, pd.DataFrame],
                   products: pd.DataFrame | None = None) -> pd.DataFrame:
     """One row per SKU with a call and the reason, in numbers.
@@ -402,7 +418,8 @@ def sku_scorecard(p: Panel, demand: np.ndarray, avail: dict[str, pd.DataFrame],
     cv = (daily.std(axis=1) / daily.mean(axis=1).where(daily.mean(axis=1) > 0)).fillna(9.9)
     g = s.groupby("product").agg(category=("category", "first"), stores=("store", "nunique"),
                                  store_days=("days_listed", "sum"), sales=("sales", "sum"), demand=("demand", "sum"),
-                                 lost_units=("lost_units", "sum"), oos_h=("oos_selling_hours", "sum"),
+                                 lost_units=("lost_units", lambda x: x.sum(min_count=1)),
+                                 oos_h=("oos_selling_hours", lambda x: x.sum(min_count=1)),
                                  recent=("recent", "sum"), earlier=("earlier", "sum"),
                                  promo_units=("promo_units", "sum"))
     g["velocity_per_store_day"] = g["demand"] / g["store_days"]
@@ -422,10 +439,11 @@ def sku_scorecard(p: Panel, demand: np.ndarray, avail: dict[str, pd.DataFrame],
         g["margin_per_unit"] = price * (1 - comm) - cost
         g["margin_per_store_day"] = g["margin_per_unit"] * g["velocity_per_store_day"]
         value = np.where(np.isfinite(price), g["demand"].to_numpy() * price, 0)
-    abc, xyz = rp.abc_xyz(value, g["cv_daily"].to_numpy())
+    abc, xyz = abc_xyz(value, g["cv_daily"].to_numpy())
     g["abc"], g["xyz"] = abc, xyz
     slow = g["velocity_per_store_day"] <= g["velocity_per_store_day"].quantile(0.2)
     calls, why = [], []
+    stock = lambda r: f"in stock {r['in_stock_rate']:.0%}" if p.stock_known else "stock not measured"
     for _, r in g.iterrows():
         m = r.get("margin_per_unit", np.nan)
         if np.isfinite(m) and m <= 0:
@@ -434,9 +452,9 @@ def sku_scorecard(p: Panel, demand: np.ndarray, avail: dict[str, pd.DataFrame],
         elif r["abc"] in ("A", "B") and r["lost_share"] >= 0.08:
             calls.append("fix availability")
             why.append(f"class {r['abc']}, {r['lost_share']:.0%} of demand lost to stockouts, in stock {r['in_stock_rate']:.0%} of selling hours")
-        elif r["abc"] == "A" and r["in_stock_rate"] >= 0.95 and r["trend"] >= 1.1:
+        elif r["abc"] == "A" and (r["in_stock_rate"] >= 0.95 or not p.stock_known) and r["trend"] >= 1.1:
             calls.append("grow")
-            why.append(f"class A, demand up {r['trend'] - 1:.0%} on the earlier half, in stock {r['in_stock_rate']:.0%}")
+            why.append(f"class A, demand up {r['trend'] - 1:.0%} on the earlier half, {stock(r)}")
         elif r["promo_share"] >= 0.6:
             calls.append("check promo dependence")
             why.append(f"{r['promo_share']:.0%} of units sold on discount")
@@ -444,7 +462,8 @@ def sku_scorecard(p: Panel, demand: np.ndarray, avail: dict[str, pd.DataFrame],
             calls.append("keep")
             note = (f"; among the slowest 20% ({r['velocity_per_store_day']:.2f} units per store-day), "
                     "not a cut signal" if slow[r.name] else "")
-            why.append(f"class {r['abc']}{r['xyz']}, in stock {r['in_stock_rate']:.0%}, lost {r['lost_share']:.0%}{note}")
+            lost = f", lost {r['lost_share']:.0%}" if p.stock_known else ""
+            why.append(f"class {r['abc']}{r['xyz']}, {stock(r)}{lost}{note}")
     g["call"], g["because"] = calls, why
     g["slowest_20pct"] = slow.to_numpy()
     cols = ["category", "abc", "xyz", "call", "because", "slowest_20pct", "stores", "velocity_per_store_day", "demand", "sales",
@@ -461,9 +480,9 @@ def analyse(p: Panel, test_days: int = 7, truth: np.ndarray | None = None,
     av = availability(p, demand)
     card = sku_scorecard(p, demand, av, products)
     fb = forecast_backtest(p, test_days, truth) if len(p.dates) > 2 * test_days + 21 else None
-    rb = risk_backtest(p, test_days) if len(p.dates) > test_days + 14 else None
+    rb = risk_backtest(p, test_days) if p.stock_known and len(p.dates) > test_days + 14 else None
     out = {"panel": p, "demand": demand, "availability": av, "scorecard": card, "forecast_backtest": fb,
-           "risk_list": stockout_risk(p, demand), "risk_backtest": rb,
+           "risk_list": stockout_risk(p, demand) if p.stock_known else None, "risk_backtest": rb,
            "masking_test": masking_test(p) if p.extras.get("clean_hours") else None}
     if truth is not None:
         hit = (np.nan_to_num(p.in_stock_share, nan=1) < CLEAN) & ~np.isnan(p.sales)
@@ -475,14 +494,14 @@ def analyse(p: Panel, test_days: int = 7, truth: np.ndarray | None = None,
                               "estimated_lost_units": round(float(av["series"]["lost_units"].sum()), 1)}
     out["receipts"] = {
         "source": p.source, "series": int(p.n), "days": [str(p.dates[0].date()), str(p.dates[-1].date())],
-        "stock_data": "hourly stock status" if p.hourly else ("oos_hours column" if (p.oos_selling_hours > 0).any() else "none"),
+        "stock_data": "hourly stock status" if p.hourly else ("oos_hours column" if p.stock_known else "none, so lost sales are not measured"),
         "formulas": {
             "lost_demand": "(1 - in_stock_share) x full-day demand; full-day demand = w x sales / in_stock_share + (1 - w) x usual weekday level, w = min(1, in_stock_share / 0.5)",
             "in_stock_rate": "1 - out-of-stock selling hours / (16 x days listed)",
             "forecast": "level (last 7, 14 or 28 days, deseasonalised, window picked on a validation week) x weekday factor x discount^exponent x holiday factor, pooled by category",
             "stockout_risk": "P(runs out tomorrow | stockout days in last 7, ran out yesterday) from the site's own last 28 days x mean demand last 7 days x (1 - in-stock share last 7 days); top 5% of listed store x SKU pairs",
             "abc": "share of demand value 80/15/5", "xyz": "CV of daily demand 0.5/1.0"},
-        "notes": p.notes}
+        "notes": p.notes, "warnings": p.warnings}
     return out
 
 
@@ -502,12 +521,20 @@ def report_markdown(r: dict, title: str = "Quick commerce analysis") -> str:
     lines = [f"# {title}", "",
              f"Source: {rc['source']}. {rc['series']:,} SKU x store series, {rc['days'][0]} to {rc['days'][1]}. "
              f"Stock data: {rc['stock_data']}.", ""]
-    lost = tot["lost_units"].sum() / max(tot["demand"].sum(), 1e-9)
-    lines += ["## Availability", "",
-              f"{lost:.1%} of estimated demand was lost to stockouts "
-              f"({tot['lost_units'].sum():,.0f} of {tot['demand'].sum():,.0f} units).", "",
-              "Cities, most units lost first:", "",
-              _md(av["city"][["city", "series", "in_stock_rate", "stockout_day_share", "lost_units", "lost_share"]], 20), ""]
+    if rc["warnings"]:
+        lines += ["**Check your file first:**", ""] + [f"- {w}" for w in rc["warnings"]] + [""]
+    if r["panel"].stock_known:
+        lost = tot["lost_units"].sum() / max(tot["demand"].sum(), 1e-9)
+        lines += ["## Availability", "",
+                  f"{lost:.1%} of estimated demand was lost to stockouts "
+                  f"({tot['lost_units'].sum():,.0f} of {tot['demand'].sum():,.0f} units).", "",
+                  "Cities, most units lost first:", "",
+                  _md(av["city"][["city", "series", "in_stock_rate", "stockout_day_share", "lost_units", "lost_share"]], 20), ""]
+    else:
+        lines += ["## Availability", "",
+                  "**Not measured.** The file does not say when a SKU was out of stock (oos_hours), so nobody can tell from "
+                  "it whether a slow day was low demand or an empty shelf. Demand below is simply what sold.", "",
+                  "Cities, biggest first:", "", _md(av["city"][["city", "series", "sales"]], 20), ""]
     if r.get("masking_test"):
         m = r["masking_test"]
         lines += ["## Does the lost-demand estimate hold up?", "",

@@ -41,4 +41,6 @@ the `BLOCKED_TERMS` repository secret, and you can keep your own in a git-ignore
 | `brief.py` | the daily brief |
 | `intraday.py` | the midday refill check, its replay and the hourly fictional stores |
 | `pack.py`, `mcp_server.py`, `cli.py` | MCP tools, server and command line |
-| `replenishment.py`, `inventory_sim.py`, `inventory_data.py`, `core.py`, `answer_check.py` | shared with Supply-chain-system: a fix here probably belongs there too |
+| `importer.py` | app exports and messy files to clean sales and stock, with a report |
+| `orders.py` | order quantities, and the replay that learns the safety days |
+| `answer_check.py`, `scripts/repo_hygiene.py` | shared with Supply-chain-system: a fix here probably belongs there too |

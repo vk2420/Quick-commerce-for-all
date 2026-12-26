@@ -27,6 +27,8 @@ One hourly CSV with at least 21 full days before today, and today up to the chec
   level to refill to, because the tool cannot know what is on the shelf.
 - An hour with no row counts as no sales and keeps the stock last seen.
 - A pair with no row for 7 days is treated as no longer sold.
+- Dates like 05/06/2026 are refused until you say `--dates dmy` or `--dates mdy`.
+- Unreadable, negative or repeated rows are counted under **Check before you act**.
 - Selling hours are 6:00 to 22:00.
 
 | option | meaning | default |

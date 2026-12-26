@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from quick_commerce import brief, inventory_sim, workspace
+from quick_commerce import brief, orders, workspace
 from quick_commerce.answer_check import Ledger
 
 
@@ -14,8 +14,7 @@ from quick_commerce.answer_check import Ledger
 @pytest.fixture
 def params():
     n = 6
-    return pd.DataFrame({"item": [f"SKU-{i}" for i in range(n)], "location": "North", "abc": "A",
-                         "daily_demand": 10.0, "min_reorder_point": 50.0, "max_order_up_to": 100.0})
+    return pd.DataFrame({"item": [f"SKU-{i}" for i in range(n)], "location": "North"})
 
 
 def _stock(**changes):
@@ -27,8 +26,8 @@ def _stock(**changes):
 
 
 def _propose(params, stock, **kw):
-    o = inventory_sim.propose_orders(params, stock, **kw)
-    return list(o["item"]), " | ".join(o.attrs["warnings"])
+    st, warnings = orders.check_stock(stock, params, **kw)
+    return list(st["item"]), " | ".join(warnings)
 
 
 def test_clean_stock_orders_everything_without_warnings(params):
@@ -66,7 +65,7 @@ def test_duplicate_and_unmatched_rows_are_reported(params):
 
 def test_stock_file_without_needed_columns_is_refused(params):
     with pytest.raises(ValueError, match="on_hand"):
-        inventory_sim.propose_orders(params, _stock().drop(columns="on_hand"))
+        orders.check_stock(_stock().drop(columns="on_hand"), params)
     assert "no on_order column" in _propose(params, _stock().drop(columns="on_order"))[1]
 
 
@@ -86,26 +85,21 @@ def test_clean_demo_has_no_warnings(demo):
 def test_partial_stock_file_does_not_inflate_the_brief(demo):
     few = workspace.path("few.csv")
     pd.read_csv(workspace.path("demo_stock.csv")).head(5).to_csv(few, index=False)
-    out = brief.build(stock=str(few))
+    out = brief.build(str(workspace.path("demo_sales.csv")), str(few))
     assert out["reorders"]["lines"] <= 5
     top = out["report_markdown"].split("## 1.")[0]
     assert "Check before you act" in top and "not in the stock file" in top
 
 
 def test_demo_brief_has_reasons_and_skips_reorders_without_stock(demo):
-    assert demo["sections"] == ["risks", "reorders"]
+    assert demo["sections"] == ["risks", "reorders", "changes"]
     for sec in demo["sections"]:
         assert demo[sec]["rows"] and all(r["because"] for r in demo[sec]["rows"]), sec
-    cfg = workspace.path(brief.CONFIG_FILE)
-    saved = cfg.read_text()
-    cfg.unlink()
-    try:
-        out = brief.build(str(workspace.path("demo_sales.csv")))
-        assert out["sections"] == ["risks"] and "reorders" in out["skipped"]
-        with pytest.raises(ValueError, match="no sales file"):
-            brief.build()
-    finally:
-        cfg.write_text(saved)
+    out = brief.build(str(workspace.path("demo_sales.csv")))
+    assert out["sections"] == ["risks", "changes"] and "reorders" in out["skipped"]
+    assert not workspace.path(brief.CONFIG_FILE).exists()                 # the demo saves no settings
+    with pytest.raises(ValueError, match="no sales file"):
+        brief.build()
 
 
 # --------------------------------------------------------- invented numbers
@@ -172,6 +166,6 @@ def test_server_records_tools_and_checks_answers(tmp_path, monkeypatch):
         return tools, str(await server.call_tool("check_answer", {"answer": "Reorder 777777 units."}))
 
     tools, res = asyncio.run(go())
-    assert set(tools) == {"qcom_brief", "qcom_refill", "qcom_demo", "qcom_analyse", "qcom_sku", "qcom_where_lost", "check_answer"}
+    assert set(tools) == {"qcom_import", "qcom_brief", "qcom_refill", "qcom_demo", "qcom_analyse", "qcom_sku", "qcom_where_lost", "check_answer"}
     assert "777777" in res and "Do not send" in res
     assert "check_answer" in server.instructions
