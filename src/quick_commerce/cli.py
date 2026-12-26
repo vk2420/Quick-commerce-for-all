@@ -1,4 +1,4 @@
-"""Command line: import, brief, demo, analyse, mcp."""
+"""Command line: import, brief, refill, demo, analyse, mcp."""
 
 from __future__ import annotations
 
@@ -54,6 +54,19 @@ def cmd_import(args) -> None:
         print("\nSaved:", ", ".join(out["files"]), file=sys.stderr)
 
 
+def cmd_refill(args) -> None:
+    from . import intraday
+    s = intraday.Settings(args.at, args.arrives_in, list_share=args.list_share, service=args.cover)
+    if not args.demo and not args.hourly:
+        raise ValueError("pass an hourly export (date, hour, store, product, units, on_hand), or run `qcom refill --demo`")
+    out = intraday.demo(s) if args.demo else intraday.build(args.hourly, s, args.test, args.dates)
+    if args.json:
+        print(json.dumps({k: v for k, v in out.items() if k != "report_markdown"}, indent=2, default=str))
+    else:
+        print(out["report_markdown"])
+        print("\nSaved:", ", ".join(out["files"]), file=sys.stderr)
+
+
 def cmd_mcp(args) -> None:
     from .mcp_server import main as serve
     serve()
@@ -92,6 +105,18 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--fill-rate", dest="fill_rate", type=float, help="target fill rate for reorders (default 0.95)")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_brief)
+
+    s = sub.add_parser("refill", help="midday check: what will run out by tonight and how much to send")
+    s.add_argument("hourly", nargs="?", help="hourly CSV up to now: date, hour, store, product, units, on_hand (or out_of_stock)")
+    s.add_argument("--demo", action="store_true", help="use fictional dark stores (no data needed)")
+    s.add_argument("--at", type=int, default=12, help="hour of the check; later hours today are ignored (default 12)")
+    s.add_argument("--arrives-in", dest="arrives_in", type=int, default=2, help="hours until a refill is on the shelf (default 2)")
+    s.add_argument("--list-share", dest="list_share", type=float, default=0.05, help="length of the list as a share of pairs (default 0.05)")
+    s.add_argument("--cover", type=float, default=0.8, help="how often the refill should last to closing (default 0.8)")
+    s.add_argument("--dates", choices=["dmy", "mdy"], help="which comes first in dates like 05/06/2026")
+    s.add_argument("--test", action="store_true", help="also replay your own last days and compare with simple rules")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_refill)
 
     s = sub.add_parser("demo", help="full analysis of a fictional snack brand with hidden true demand")
     s.add_argument("--seed", type=int, default=11)

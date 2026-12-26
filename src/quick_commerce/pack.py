@@ -20,15 +20,18 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
-from . import brief, data, engine, importer, workspace
+from . import brief, data, engine, importer, intraday, workspace
 
 INSTRUCTIONS = (
     "For what to act on today, call qcom_brief (demo=True when the user has no data yet) and present it "
     "as is: headline lines first, then every warning, then the tables. Each row carries a 'because' with the "
     "numbers that produced it; quote it when asked why, and never change an order or a refill yourself. "
+    "During the day, call qcom_refill on an hourly export (demo=True with no data) for what will run out by tonight. "
+    "Present the empty pairs first, then the likely ones, with every warning; if its backtest says a simple rule did "
+    "as well, say so. "
     "When the user has exports from an app, call qcom_import first and tell them its warnings before any number. "
     "If a result says not_measured, say so; it does not mean zero. "
-    "Quick commerce analysis for brand founders. Every number comes from these tools: never "
+    "Quick commerce analysis for dark store owners and brands. Every number comes from these tools: never "
     "estimate lost sales, in-stock rates, forecasts or SKU calls yourself, and quote the "
     "receipts when asked how a number was made. Start with qcom_analyse on the sales file "
     "(or qcom_demo with no data). Then use qcom_sku for one SKU's numbers and qcom_where_lost "
@@ -182,9 +185,28 @@ def qcom_brief(demo: bool = False, sales_file: str | None = None, stock_file: st
                        order_every, safety_days, products_file, open_orders_file)
 
 
+def qcom_refill(demo: bool = False, hourly_file: str | None = None, at: int = 12, arrives_in: int = 2,
+                list_share: float = 0.05, cover: float = 0.8, test: bool = False,
+                date_order: str | None = None) -> dict:
+    """Midday refill check: store x SKU pairs empty now or likely to run out by closing, and how much to send.
+
+    hourly_file: CSV up to now with date, hour, store, product, units, and on_hand (units left at the end of the
+    hour) or out_of_stock (0/1); at least 21 full days before today. at: hour of the check. arrives_in: hours until
+    a refill is on the shelf. cover: how often the refill should last to closing. test=True also replays the last
+    days of this file and compares the list with simple rules. demo=True uses fictional dark stores.
+    date_order: 'dmy' or 'mdy', only if the tool says the dates can be read both ways; ask the user, never guess.
+    Returns the first 50 rows of each list; the counts and the CSV in files cover all of them.
+    """
+    s = intraday.Settings(at, arrives_in, list_share=list_share, service=cover)
+    if not demo and not hourly_file:
+        raise ValueError("pass hourly_file, or demo=True")
+    out = intraday.demo(s) if demo else intraday.build(hourly_file, s, test, date_order)
+    return {**out, "empty_now": out["empty_now"][:50], "at_risk": out["at_risk"][:50]}
+
+
 def pack() -> Pack:
     return Pack(name="quick-commerce",
-                description="Daily brief, lost sales to stockouts, availability, demand forecast and SKU calls for dark-store brands",
+                description="Daily brief, midday refill check, lost sales to stockouts, availability, demand forecast and SKU calls for dark stores",
                 instructions=INSTRUCTIONS,
-                tools=[qcom_import, qcom_brief, qcom_demo, qcom_analyse, qcom_sku, qcom_where_lost])
+                tools=[qcom_import, qcom_brief, qcom_refill, qcom_demo, qcom_analyse, qcom_sku, qcom_where_lost])
 

@@ -166,6 +166,6 @@ def test_server_records_tools_and_checks_answers(tmp_path, monkeypatch):
         return tools, str(await server.call_tool("check_answer", {"answer": "Reorder 777777 units."}))
 
     tools, res = asyncio.run(go())
-    assert set(tools) == {"qcom_import", "qcom_brief", "qcom_demo", "qcom_analyse", "qcom_sku", "qcom_where_lost", "check_answer"}
+    assert set(tools) == {"qcom_import", "qcom_brief", "qcom_refill", "qcom_demo", "qcom_analyse", "qcom_sku", "qcom_where_lost", "check_answer"}
     assert "777777" in res and "Do not send" in res
     assert "check_answer" in server.instructions

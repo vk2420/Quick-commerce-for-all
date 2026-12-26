@@ -1,7 +1,7 @@
 [project]
 name = "quick-commerce-agents"
 version = "0.2.0"
-description = "Open source agents for brands selling through dark stores: lost sales to stockouts, tomorrow's stockout risks, reorders, forecasts and SKU calls, with an MCP server"
+description = "Open source agents for dark stores: what runs out tonight and how much to send, lost sales to stockouts, tomorrow's risks, reorders, forecasts and SKU calls, with an MCP server"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
