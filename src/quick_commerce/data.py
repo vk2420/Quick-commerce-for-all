@@ -6,7 +6,7 @@ Three ways in:
   warehouses, 18 cities, 863 fresh SKUs, 90 days, hourly sales and hourly
   stock status, CC BY 4.0). Download the parquet files yourself; no data is
   shipped with this repository.
-- ``load_csv``: a founder's own daily export, one row per date x store x SKU.
+- ``load_csv``: a founder's own export, cleaned and reported on by ``importer``.
 - ``synthetic``: a fictional brand with hidden true demand, so every number
   the pack produces can be graded against the truth (``qcom demo``).
 
@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 KEYS = ["city", "store", "product", "category"]
+MIN_DAYS = 14                         # two of every weekday: less says nothing about demand
 SELLING_HOURS = slice(6, 22)          # hours 6:00 to 21:59 count for availability
 
 
@@ -42,6 +43,8 @@ class Panel:
     source: str = ""
     notes: list[str] = field(default_factory=list)
     extras: dict = field(default_factory=dict)  # e.g. clean hourly days kept for the masking test
+    warnings: list[str] = field(default_factory=list)   # what the user should check in their file
+    stock_known: bool = True            # False: no out-of-stock hours, so lost sales cannot be measured
 
     @property
     def n(self) -> int:
@@ -82,11 +85,13 @@ def _pivot(df: pd.DataFrame, col: str, sid: np.ndarray, did: np.ndarray, shape, 
 
 
 def _assemble(df: pd.DataFrame, source: str, share: np.ndarray | None, oos_h: np.ndarray | None,
-              hourly: bool, notes: list[str]) -> Panel:
+              hourly: bool, notes: list[str], every_day: bool = False) -> Panel:
     keys = df[KEYS].drop_duplicates().sort_values(KEYS).reset_index(drop=True)
     sid = pd.MultiIndex.from_frame(df[KEYS]).map(
         {k: i for i, k in enumerate(pd.MultiIndex.from_frame(keys))}).to_numpy()
     dates = pd.DatetimeIndex(sorted(pd.to_datetime(df["date"]).unique()))
+    if every_day:                       # a day missing from the whole file is unknown, not skipped
+        dates = pd.date_range(dates[0], dates[-1], freq="D")
     did = dates.get_indexer(pd.to_datetime(df["date"]))
     shape = (len(keys), len(dates))
     sales = _pivot(df, "units", sid, did, shape, np.nan)
@@ -158,34 +163,33 @@ def load_freshretailnet(*paths: str, sample_series: int | None = None, seed: int
 
 
 # ------------------------------------------------------------------ own export
-CSV_ALIASES = {"sku": "product", "item": "product", "dark_store": "store", "location": "store",
-               "qty": "units", "quantity": "units", "sales_units": "units", "day": "date"}
+def load_csv(path: str, **options) -> Panel:
+    """A daily export (date, store or city, product, units; optional category, oos_hours, discount,
+    holiday, activity) or an app export the importer recognises. Options go to importer.load.
+
+    What was repaired, guessed or left out is in Panel.notes and Panel.warnings.
+    """
+    from . import importer
+    got = importer.load([path], kind="sales", **options)
+    return from_sales(got.sales, path.split("/")[-1], got.notes, got.warnings)
 
 
-def load_csv(path: str) -> Panel:
-    """A daily export: date, store, product, units; optional city, category, oos_hours,
-    discount (price paid / list price), holiday, activity."""
-    df = pd.read_csv(path)
-    df.columns = [c.strip().lower() for c in df.columns]
-    df = df.rename(columns={c: CSV_ALIASES[c] for c in df.columns if c in CSV_ALIASES})
-    need = {"date", "store", "product", "units"} - set(df.columns)
-    if need:
-        raise ValueError(f"{path}: missing column(s) {sorted(need)}; need date, store, product, units")
-    for c, v in (("city", "all"), ("category", "all")):
-        if c not in df:
-            df[c] = v
-    for c in KEYS:
-        df[c] = df[c].astype(str)
-    df["units"] = pd.to_numeric(df["units"], errors="coerce").fillna(0).clip(lower=0)
+def from_sales(df: pd.DataFrame, source: str, notes: list[str], warnings: list[str]) -> Panel:
+    """Clean daily sales (importer.load) as a panel. Days without any row stay unknown."""
     share = oos = None
-    notes = []
+    notes = list(notes)
     if "oos_hours" in df:
-        oos = pd.to_numeric(df["oos_hours"], errors="coerce").fillna(0).clip(0, 16).to_numpy()
+        oos = df["oos_hours"].to_numpy(float)
         share = 1 - oos / 16.0          # no hourly profile: assume demand spread evenly over 16 selling hours
+        oos = np.nan_to_num(oos)
         notes.append("oos_hours given without hourly sales: lost demand assumes an even spread over 16 selling hours")
-    else:
-        notes.append("no stock data: lost sales can only be inferred from zero-sales runs, which is not done here")
-    return _assemble(df, path.split("/")[-1], share, oos, False, notes)
+    df = df.assign(**{c: df[c].astype(str) for c in KEYS})
+    panel = _assemble(df, source, share, oos, False, notes, every_day=True)
+    if len(panel.dates) < MIN_DAYS:
+        raise ValueError(f"{source}: {len(panel.dates)} days of sales; at least {MIN_DAYS} are needed")
+    panel.warnings = list(warnings)
+    panel.stock_known = share is not None and bool(np.isfinite(share).any())
+    return panel
 
 
 # ------------------------------------------------------------------- synthetic

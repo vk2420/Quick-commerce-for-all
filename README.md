@@ -13,7 +13,7 @@ The rule that holds it together: **an assistant can explain a number or
 challenge it. It never makes one up.** Every number comes from code you can
 read and test, and carries the reason behind it.
 
-> Status: early (v0.1). Tested on open data from 898 dark stores and on a
+> Status: early (v0.2). Tested on open data from 898 dark stores and on a
 > fictional brand, not yet on an Indian brand's own export. No company data is
 > included in this repository.
 
@@ -29,11 +29,12 @@ qcom brief --demo
 That builds a fictional snack brand and prints one page:
 
 ```
-- Reorders: 18 lines, 6,701 units; 18 have less cover than the 3-day lead time.
+- Orders: 92 lines, 10,014 units, to 4 locations; 25 will run out before today's order can arrive.
 - Stockout risks: 52 store-SKUs most likely to lose sales tomorrow (top 5%); 1,046 units (5% of demand) lost this week.
+- This week: of 160 SKU-cities, 3 sold clearly more than usual and 3 clearly less.
 
-| SNK-013 | Lakeside | 682 | stock + on order 71 = 1.2 days of cover at 57.9 a day (stockout hours added back),
-            at or below the reorder point 171 that covers the 3-day lead time at 95% fill; order up to 753 |
+| SNK-013 | Lakeside | 634 | 71 on hand + 0 on order = 1.1 days at 64.1 a day; it must last 11.0 days
+            (3 to arrive + 7 until the next order arrives + 1.0 safety) |
 ```
 
 ## What it answers
@@ -41,6 +42,8 @@ That builds a fictional snack brand and prints one page:
 | question | command | how it works |
 |---|---|---|
 | What do I act on today? | `qcom brief` | [docs/daily-brief.md](docs/daily-brief.md) |
+| How much do I send to each app and city? | `qcom brief` | [docs/orders.md](docs/orders.md) |
+| Can it read my Blinkit, Zepto or Instamart export? | `qcom import` | [docs/your-data.md](docs/your-data.md) |
 | How many sales did stockouts cost me, and where? | `qcom analyse` | [docs/quick-commerce.md](docs/quick-commerce.md) |
 | Which store and SKU pairs will run out tomorrow? | `qcom brief`, `qcom analyse` | same page |
 | How much will each store sell tomorrow? | `qcom analyse` | same page |
@@ -52,18 +55,23 @@ flagged grew the next month.
 ## Your own data
 
 ```bash
-qcom analyse sales.csv --products products.csv
-qcom brief sales.csv --stock stock.csv --stock-level city --lead-time 3
+qcom import blinkit_sales.csv zepto_sales.csv blinkit_inventory.csv   # says what it cleaned, guessed or left out
+qcom brief --lead-time 5 --products products.csv
 ```
+
+Blinkit, Zepto and Instamart files are recognised by their column names. Those names come from public code, and no real
+export has been tried yet, so check the total against the app's dashboard. Any other file works with these columns, or
+with a mapping file ([docs/your-data.md](docs/your-data.md)):
 
 | file | columns |
 |---|---|
-| sales | `date`, `store`, `product`, `units`; optional `city`, `category`, `oos_hours`, `discount`, `holiday`, `activity` |
+| sales | `date`, `store` or `city`, `product`, `units`; optional `category`, `oos_hours`, `discount`, `holiday`, `activity` |
 | stock (for reorders) | `item`, `location`, `on_hand`, `on_order` |
-| products (for margins) | `product`, `price`, `unit_cost`, `commission_rate` |
+| products (optional) | `product`; for margins `price`, `unit_cost`, `commission_rate`; for orders `lead_time`, `case_pack`, `moq`, `shelf_life_days` |
 
 `oos_hours` is the number of selling hours the SKU was out of stock that day.
-Without it, lost sales cannot be measured.
+Most app exports do not have it. Then lost sales are reported as not measured,
+never as zero, and orders and weekly changes still work.
 
 Everything runs on your laptop and is written to `~/.quick-commerce/` (or the
 folder in `QCOM_HOME`). Nothing is sent anywhere unless your MCP client sends
@@ -107,7 +115,8 @@ sales?" or "Why is SNK-004 marked fix availability?"
 
 | tool | what it does |
 |---|---|
-| `qcom_brief` | today's reorders and tomorrow's stockout risks, each with its reason |
+| `qcom_import` | cleans app exports and lists every repair, guess and dropped row |
+| `qcom_brief` | today's orders, tomorrow's stockout risks and what changed this week, each with its reason |
 | `qcom_analyse` | lost sales, availability, forecast test and SKU calls, with receipts |
 | `qcom_sku` | one SKU's numbers, call and reason |
 | `qcom_where_lost` | the dark stores or cities losing the most units |
@@ -117,8 +126,12 @@ sales?" or "Why is SNK-004 marked fix availability?"
 ## Commands
 
 ```
-qcom brief [SALES.csv] [--demo] [--stock STOCK.csv] [--stock-level store|city]
-           [--lead-time 3] [--fill-rate 0.95] [--missing-stock-is-zero] [--json]
+qcom import FILE... [--app NAME] [--mapping M.json] [--sku-map MAP.csv] [--dates dmy|mdy]
+            [--repeats auto|sum|drop] [--missing-days auto|zero|not-listed] [--json]
+qcom import --template                                         # a mapping file to fill in
+qcom brief [SALES.csv] [--demo] [--stock STOCK.csv] [--stock-level store|city] [--products P.csv]
+           [--lead-time 3] [--order-every 7] [--safety-days N] [--open-orders O.csv]
+           [--fill-rate 0.95] [--missing-stock-is-zero] [--json]
 qcom demo [--seed 11] [--json]
 qcom analyse SALES.csv [--products P.csv] [--test-days 7] [--json]
 qcom analyse train.parquet --eval eval.parquet [--sample N]    # FreshRetailNet-50K
@@ -130,9 +143,10 @@ qcom mcp                                                       # MCP server (std
 - [x] Lost sales, availability, stockout risk list, store forecast, SKU calls
 - [x] Daily brief with reorders on recovered demand
 - [x] Check a draft answer against the tool results
-- [ ] Reorders tuned on past data per brand; today they use untuned min-max formulas
-- [ ] Purchase orders per platform warehouse: lead times, MOQ, case packs
-- [ ] Ready-made mappings for platform sales exports
+- [x] Purchase orders per app and city: lead time, MOQ, case packs, shelf life, safety learnt from your past
+- [x] Import for app exports, with a report of everything it changed
+- [ ] Mappings confirmed on real exports
+- [ ] Festivals and planned promotions in the order quantity
 - [ ] A test on a real brand's data
 
 ## Where this came from

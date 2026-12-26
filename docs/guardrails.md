@@ -6,6 +6,9 @@ What stops a wrong number reaching you, and what does not.
 |---|---|---|
 | Stock missing, blank, negative or listed twice | no order for that item; it is named in the warnings | code, tested |
 | Stock file without the needed columns | refused | code, tested |
+| A sales file with unreadable numbers, mixed dates or repeated rows | read right, or left out and named; refused if over 20% is unreadable | code, tested |
+| No out-of-stock hours in the export | lost sales reported as not measured, never as 0% | code, tested |
+| An open purchase order missing from the stock file | warned; it would be ordered twice | warning only |
 | Assistant quotes a number no tool returned | `check_answer` lists it as unsupported | code, tested, **but the assistant has to call it** |
 | Assistant gives one SKU's number to another | `check_answer` lists it as misplaced when the clause names the SKU | same |
 
