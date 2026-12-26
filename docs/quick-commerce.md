@@ -1,7 +1,7 @@
 # Lost sales, stockout risk, forecast and SKU calls
 
-This tool is for brand founders who sell through dark stores: Blinkit,
-Zepto, Swiggy Instamart and similar apps. It answers five questions from your
+This page is for people who run dark stores, and for brands that sell through
+them: Blinkit, Zepto, Swiggy Instamart and similar apps. It answers five questions from your
 own sales history:
 
 1. **Where am I losing sales to stockouts?** This is measured in units, per SKU, dark store and city.

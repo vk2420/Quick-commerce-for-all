@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. Founders will order stock on these numbers, so every
+Thanks for helping. Store owners and founders will order stock on these numbers, so every
 number must be traceable, testable and free of anyone's private data.
 
 ## The rules
@@ -39,5 +39,6 @@ the `BLOCKED_TERMS` repository secret, and you can keep your own in a git-ignore
 | `data.py` | loads a CSV, FreshRetailNet or the fictional brand into one panel |
 | `engine.py` | demand recovery, availability, forecast, risk list, SKU scorecard |
 | `brief.py` | the daily brief |
+| `intraday.py` | the midday refill check, its replay and the hourly fictional stores |
 | `pack.py`, `mcp_server.py`, `cli.py` | MCP tools, server and command line |
 | `replenishment.py`, `inventory_sim.py`, `inventory_data.py`, `core.py`, `answer_check.py` | shared with Supply-chain-system: a fix here probably belongs there too |
