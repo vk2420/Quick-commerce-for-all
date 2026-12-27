@@ -5,12 +5,13 @@
 
 For people who run dark stores. Give it your sales and stock, and it tells you
 what will run out tonight and how much to send, which SKUs will run out
-tomorrow, what stockouts cost you and what to reorder. Use it from the command
+tomorrow, what to send from your warehouse to each store, what stockouts cost
+you and what to reorder. Use it from the command
 line, or plug it into Claude or any MCP client and ask.
 
 Brands that sell through dark stores (Blinkit, Zepto, Swiggy Instamart and the
-like) can use everything except the midday refill check, which needs hourly
-store data.
+like) can use everything except the midday refill check and the warehouse-to-store plan,
+which need the store's own data.
 
 The rule that holds it together: **an assistant can explain a number or
 challenge it. It never makes one up.** Every number comes from code you can
@@ -27,6 +28,7 @@ You need [uv](https://docs.astral.sh/uv/). No account, API key or data of your o
 ```bash
 uv tool install git+https://github.com/vk2420/Quick-commerce-for-all
 qcom refill --demo      # noon: what runs out tonight, and how much to send
+qcom stores --demo      # evening: what to send from the warehouse to each store
 qcom brief --demo       # morning: what to reorder, and what runs out tomorrow
 ```
 
@@ -53,6 +55,7 @@ From the brief:
 | question | command | how it works |
 |---|---|---|
 | What will run out by tonight, and how much do I send? | `qcom refill` | [docs/refill-check.md](docs/refill-check.md) |
+| What goes on the next truck to each store, and who goes short? | `qcom stores` | [docs/store-refill.md](docs/store-refill.md) |
 | What do I act on today? | `qcom brief` | [docs/daily-brief.md](docs/daily-brief.md) |
 | How much do I send to each app and city? | `qcom brief` | [docs/orders.md](docs/orders.md) |
 | Can it read my Blinkit, Zepto or Instamart export? | `qcom import` | [docs/your-data.md](docs/your-data.md) |
@@ -68,6 +71,7 @@ flagged grew the next month.
 
 ```bash
 qcom refill hourly.csv --test
+qcom stores sales.csv --stock stock.csv --warehouse warehouse.csv --test
 qcom import blinkit_sales.csv zepto_sales.csv blinkit_inventory.csv   # says what it cleaned, guessed or left out
 qcom brief --lead-time 5 --products products.csv
 ```
@@ -80,7 +84,8 @@ with a mapping file ([docs/your-data.md](docs/your-data.md)):
 |---|---|
 | hourly (for the refill check) | `date`, `hour`, `store`, `product`, `units`, and `on_hand` or `out_of_stock`; at least 21 full days before today |
 | sales | `date`, `store` or `city`, `product`, `units`; optional `category`, `oos_hours`, `discount`, `holiday`, `activity` |
-| stock (for reorders) | `item`, `location`, `on_hand`, `on_order` |
+| warehouse (for `qcom stores`) | `item`, `on_hand`; `city` if each city has its own warehouse |
+| stock (for reorders and `qcom stores`) | `item`, `location`, `on_hand`, `on_order` |
 | products (optional) | `product`; for margins `price`, `unit_cost`, `commission_rate`; for orders `lead_time`, `case_pack`, `moq`, `shelf_life_days` |
 
 `oos_hours` is the number of selling hours the SKU was out of stock that day.
@@ -111,6 +116,10 @@ in one store is hard for any model, so plan on store totals. The refill list is
 right about as often as the best simple rule and catches more of the lost units.
 Refill amounts could only be tested on fictional data.
 
+Sharing out a short warehouse was replayed on the same data. With 70% of the stock needed, the plan served 85.1% of
+units, against 80.8% for filling the biggest stores first. Cutting every store by the same percentage did as well
+(85.0%), so the plan is a faster way to be fair, not a better formula ([docs/store-refill.md](docs/store-refill.md)).
+
 ## Use it from Claude (MCP)
 
 Add this to `claude_desktop_config.json`, or the equivalent for your client:
@@ -136,6 +145,7 @@ sales?" or "Why is SNK-004 marked fix availability?"
 | `qcom_import` | cleans app exports and lists every repair, guess and dropped row |
 | `qcom_brief` | today's orders, tomorrow's stockout risks and what changed this week, each with its reason |
 | `qcom_refill` | what is empty now, what will run out by tonight, how much to send |
+| `qcom_stores` | the next truck: what to send from the warehouse to each store, and who goes short |
 | `qcom_analyse` | lost sales, availability, forecast test and SKU calls, with receipts |
 | `qcom_sku` | one SKU's numbers, call and reason |
 | `qcom_where_lost` | the dark stores or cities losing the most units |
@@ -147,6 +157,8 @@ sales?" or "Why is SNK-004 marked fix availability?"
 ```
 qcom refill [HOURLY.csv] [--demo] [--at 12] [--arrives-in 2] [--cover 0.8] [--list-share 0.05]
             [--dates dmy|mdy] [--test] [--json]
+qcom stores [SALES.csv] [--demo] [--stock STOCK.csv] [--warehouse WH.csv] [--products P.csv] [--limits L.csv]
+            [--arrives-in 1] [--every 1] [--fill-rate 0.95] [--cover-days N] [--missing-stock-is-zero] [--test] [--json]
 qcom import FILE... [--app NAME] [--mapping M.json] [--sku-map MAP.csv] [--dates dmy|mdy]
             [--repeats auto|sum|drop] [--missing-days auto|zero|not-listed] [--json]
 qcom import --template                                         # a mapping file to fill in
@@ -167,6 +179,7 @@ qcom mcp                                                       # MCP server (std
 - [x] Midday refill check: what runs out tonight, and how much to send
 - [x] Purchase orders per app and city: lead time, MOQ, case packs, shelf life, safety learnt from your past
 - [x] Import for app exports, with a report of everything it changed
+- [x] Warehouse to store refill plan: who gets the stock when there is not enough
 - [ ] Mappings confirmed on real exports
 - [ ] Festivals and planned promotions in the order quantity
 - [ ] A test on a real store's or brand's data

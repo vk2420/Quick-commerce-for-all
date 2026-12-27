@@ -119,7 +119,7 @@ real data. Trust `--test` on your own file over either.
 
 ## What it does not know
 
-- shelf space, pack sizes, shelf life and what the warehouse has in stock
+- shelf space, pack sizes, shelf life and what the warehouse has in stock (for the nightly truck, see [`qcom stores`](store-refill.md))
 - refills already on the way: add them to `on_hand` in the last hour, or take them off the amount
 - a restock that was going to happen anyway this afternoon
 - whether a refill works: this was replayed on past data, not tried in a store
