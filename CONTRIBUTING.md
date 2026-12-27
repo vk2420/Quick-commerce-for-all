@@ -40,6 +40,7 @@ the `BLOCKED_TERMS` repository secret, and you can keep your own in a git-ignore
 | `engine.py` | demand recovery, availability, forecast, risk list, SKU scorecard |
 | `brief.py` | the daily brief |
 | `intraday.py` | the midday refill check, its replay and the hourly fictional stores |
+| `dispatch.py` | the warehouse-to-store refill plan and its replay |
 | `pack.py`, `mcp_server.py`, `cli.py` | MCP tools, server and command line |
 | `importer.py` | app exports and messy files to clean sales and stock, with a report |
 | `orders.py` | order quantities, and the replay that learns the safety days |

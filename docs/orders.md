@@ -68,5 +68,6 @@ How to read this:
 
 - It assumes orders arrive on time and in full. If your fill rate at the app's warehouse is lower, add safety days.
 - Stock you hold yourself is not checked. If you cannot supply every line, start with the urgent ones.
+  If you run the stores yourself, [`qcom stores`](store-refill.md) shares out what the warehouse has.
 - Festivals and planned promotions are not in the daily demand. Raise those lines by hand.
 - The platform raises the actual purchase order. Use this file to check it or to ask for a different one.

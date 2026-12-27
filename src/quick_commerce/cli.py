@@ -1,4 +1,4 @@
-"""Command line: import, brief, refill, demo, analyse, mcp."""
+"""Command line: import, brief, refill, stores, demo, analyse, mcp."""
 
 from __future__ import annotations
 
@@ -67,6 +67,20 @@ def cmd_refill(args) -> None:
         print("\nSaved:", ", ".join(out["files"]), file=sys.stderr)
 
 
+def cmd_stores(args) -> None:
+    from . import dispatch
+    s = dispatch.Settings(args.arrives_in, args.every, args.fill_rate, args.cover_days)
+    if not args.demo and not (args.sales and args.stock and args.warehouse):
+        raise ValueError("pass a daily sales CSV with --stock and --warehouse, or run `qcom stores --demo`")
+    out = dispatch.demo(s) if args.demo else dispatch.build(args.sales, args.stock, args.warehouse, s, args.products, args.limits,
+                                                            args.missing_stock_is_zero, args.test)
+    if args.json:
+        print(json.dumps({k: v for k, v in out.items() if k != "report_markdown"}, indent=2, default=str))
+    else:
+        print(out["report_markdown"])
+        print("\nSaved:", ", ".join(out["files"]), file=sys.stderr)
+
+
 def cmd_mcp(args) -> None:
     from .mcp_server import main as serve
     serve()
@@ -117,6 +131,23 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--test", action="store_true", help="also replay your own last days and compare with simple rules")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_refill)
+
+    s = sub.add_parser("stores", help="next truck: what to send from the warehouse to each store, and who goes short")
+    s.add_argument("sales", nargs="?", help="daily sales CSV up to yesterday: date, store, product, units, oos_hours")
+    s.add_argument("--demo", action="store_true", help="use fictional dark stores and a warehouse (no data needed)")
+    s.add_argument("--stock", help="CSV with item, location (the store), on_hand, on_order (already on a truck)")
+    s.add_argument("--warehouse", help="CSV with item, on_hand; add city if each city has its own warehouse")
+    s.add_argument("--products", help="CSV with product and any of case_pack, shelf_life_days")
+    s.add_argument("--limits", help="CSV with store, max_units: the most the truck can bring to each store")
+    s.add_argument("--arrives-in", dest="arrives_in", type=int, default=1, help="days until the truck lands (default 1: before opening tomorrow)")
+    s.add_argument("--every", type=int, default=1, help="days between trucks (default 1)")
+    s.add_argument("--fill-rate", dest="fill_rate", type=float, default=0.95, help="share of units to serve when the warehouse has enough (default 0.95)")
+    s.add_argument("--cover-days", dest="cover_days", type=float, help="days of stock to fill each store to (default: learnt from your past)")
+    s.add_argument("--missing-stock-is-zero", dest="missing_stock_is_zero", action="store_true",
+                   help="items with no row in --stock have none left (default: stock unknown, nothing sent)")
+    s.add_argument("--test", action="store_true", help="also replay your own last week and compare with simple rules")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_stores)
 
     s = sub.add_parser("demo", help="full analysis of a fictional snack brand with hidden true demand")
     s.add_argument("--seed", type=int, default=11)

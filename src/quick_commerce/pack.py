@@ -20,7 +20,7 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
-from . import brief, data, engine, importer, intraday, workspace
+from . import brief, data, dispatch, engine, importer, intraday, workspace
 
 INSTRUCTIONS = (
     "For what to act on today, call qcom_brief (demo=True when the user has no data yet) and present it "
@@ -29,6 +29,8 @@ INSTRUCTIONS = (
     "During the day, call qcom_refill on an hourly export (demo=True with no data) for what will run out by tonight. "
     "Present the empty pairs first, then the likely ones, with every warning; if its backtest says a simple rule did "
     "as well, say so. "
+    "For an owner who fills several stores from one warehouse, call qcom_stores: present the SKUs that ran short first, "
+    "then the trucks, with every warning. Never move units between stores yourself. "
     "When the user has exports from an app, call qcom_import first and tell them its warnings before any number. "
     "If a result says not_measured, say so; it does not mean zero. "
     "Quick commerce analysis for dark store owners and brands. Every number comes from these tools: never "
@@ -204,9 +206,31 @@ def qcom_refill(demo: bool = False, hourly_file: str | None = None, at: int = 12
     return {**out, "empty_now": out["empty_now"][:50], "at_risk": out["at_risk"][:50]}
 
 
+def qcom_stores(demo: bool = False, sales_file: str | None = None, stock_file: str | None = None,
+                warehouse_file: str | None = None, products_file: str | None = None, limits_file: str | None = None,
+                arrives_in: int = 1, every: int = 1, fill_rate: float = 0.95, cover_days: float | None = None,
+                missing_stock_is_zero: bool = False, test: bool = False) -> dict:
+    """Next truck: units to send from the warehouse to each dark store, and which stores go short when stock is scarce.
+
+    sales_file: daily CSV up to yesterday (date, store, product, units, optional oos_hours). stock_file: item, location (store),
+    on_hand, on_order (already on a truck). warehouse_file: item, on_hand, and city if each city has its own warehouse.
+    products_file: product, and any of case_pack, shelf_life_days. limits_file: store, max_units per truck. arrives_in: days
+    until the truck lands. every: days between trucks. cover_days: leave empty to learn it. test=True also replays the
+    last week against simple rules. Stores with unknown stock get nothing and are named in warnings; set
+    missing_stock_is_zero only if the user confirms that their export leaves out items with no stock.
+    Returns the emptiest 50 lines; the CSVs in files hold all of them. demo=True uses fictional stores.
+    """
+    s = dispatch.Settings(arrives_in, every, fill_rate, cover_days)
+    if demo:
+        return dispatch.demo(s)
+    if not (sales_file and stock_file and warehouse_file):
+        raise ValueError("pass sales_file, stock_file and warehouse_file, or demo=True")
+    return dispatch.build(sales_file, stock_file, warehouse_file, s, products_file, limits_file, missing_stock_is_zero, test)
+
+
 def pack() -> Pack:
     return Pack(name="quick-commerce",
-                description="Daily brief, midday refill check, lost sales to stockouts, availability, demand forecast and SKU calls for dark stores",
+                description="Daily brief, midday refill check, warehouse-to-store refill plan, lost sales to stockouts, availability, demand forecast and SKU calls for dark stores",
                 instructions=INSTRUCTIONS,
-                tools=[qcom_import, qcom_brief, qcom_refill, qcom_demo, qcom_analyse, qcom_sku, qcom_where_lost])
+                tools=[qcom_import, qcom_brief, qcom_refill, qcom_stores, qcom_demo, qcom_analyse, qcom_sku, qcom_where_lost])
 
